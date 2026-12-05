@@ -1,5 +1,4 @@
-
-name: Sleep Brain - Auto Render
+name: Sleep Brain - Verified Render
 
 on:
   workflow_dispatch:
@@ -11,9 +10,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: sleep-brain-render
+  cancel-in-progress: true
+
 jobs:
   render:
-    name: Install and Render Video
+    name: Install, Test and Render
     runs-on: ubuntu-24.04
     timeout-minutes: 180
 
@@ -26,57 +29,79 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install System Dependencies
+      - name: Install System Tools
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg unzip
 
-      - name: Extract Project ZIP
+      - name: Validate and Extract ZIP
         run: |
-          test -f sleep-brain-remotion.zip
+          set -e
+          test -s sleep-brain-remotion.zip
+          unzip -t sleep-brain-remotion.zip
           mkdir -p work
           unzip -q sleep-brain-remotion.zip -d work
-          test -f work/sleep-brain/package.json
 
-      - name: Install Dependencies
+          test -f work/sleep-brain/package.json
+          test -f work/sleep-brain/package-lock.json
+          test -f work/sleep-brain/src/index.ts
+          test -f work/sleep-brain/public/voiceover.mp3
+
+      - name: Install NPM Dependencies
         working-directory: work/sleep-brain
         run: npm ci --no-audit --no-fund
 
-      - name: Install Remotion Browser
+      - name: Install Remotion Chromium
         working-directory: work/sleep-brain
         run: npx remotion browser ensure
 
-      - name: TypeScript Check
+      - name: TypeScript Validation
         working-directory: work/sleep-brain
         run: npm run typecheck
 
-      - name: Test All Scenes
+      - name: Prepare Required Directories
         working-directory: work/sleep-brain
-        run: npm run test:scenes
+        run: |
+          mkdir -p preview
+          mkdir -p out
+          test -d preview
+          test -d out
 
-      - name: Test Overlays
+      - name: Test All 10 Scenes
+        working-directory: work/sleep-brain
+        run: |
+          set -e
+          mkdir -p preview
+          npm run test:scenes
+          test -s preview/data.json
+
+      - name: Test Overlay Layout
         working-directory: work/sleep-brain
         run: npx tsx scripts/test-overlays.tsx
 
-      - name: Prepare Output
-        working-directory: work/sleep-brain
-        run: mkdir -p out
+      - name: Verify FFmpeg
+        run: |
+          ffmpeg -version
+          ffprobe -version
 
-      - name: Render Final Video
+      - name: Render Full Video
         working-directory: work/sleep-brain
         run: |
           npx remotion render \
-            src/index.ts Main out/sleep-brain-final.mp4 \
+            src/index.ts Main \
+            out/sleep-brain-final.mp4 \
             --codec=h264 \
             --crf=18 \
             --pixel-format=yuv420p \
             --gl=swangle \
             --concurrency=2
 
-      - name: Verify Video
+      - name: Verify Final MP4
         working-directory: work/sleep-brain
         run: |
+          set -e
           test -s out/sleep-brain-final.mp4
+
           ffprobe -v error \
             -show_entries format=duration,size \
             -of default=noprint_wrappers=1 \
