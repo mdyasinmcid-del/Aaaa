@@ -1,0 +1,96 @@
+
+name: Sleep Brain - Auto Render
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'sleep-brain-remotion.zip'
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Install and Render Video
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: sleep-brain/package-lock.json
+
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg unzip
+          sudo apt-get install -y \
+            libnss3 libatk1.0-0 libatk-bridge2.0-0 \
+            libx11-xcb1 libxcomposite1 libxdamage1 \
+            libxfixes3 libxrandr2 libgbm1 libasound2t64 \
+            libpangocairo-1.0-0 libcups2 libxshmfence1
+
+      - name: Extract Project ZIP
+        run: |
+          test -f sleep-brain-remotion.zip
+          mkdir -p work
+          unzip -q sleep-brain-remotion.zip -d work
+          test -f work/sleep-brain/package.json
+          echo "PROJECT_DIR=work/sleep-brain" >> $GITHUB_ENV
+
+      - name: Install All NPM Dependencies
+        working-directory: work/sleep-brain
+        run: npm ci --no-audit --no-fund
+
+      - name: Install Remotion Browser
+        working-directory: work/sleep-brain
+        run: npx remotion browser ensure
+
+      - name: TypeScript Check
+        working-directory: work/sleep-brain
+        run: npm run typecheck
+
+      - name: Test All Scenes
+        working-directory: work/sleep-brain
+        run: npm run test:scenes
+
+      - name: Test Overlays
+        working-directory: work/sleep-brain
+        run: npx tsx scripts/test-overlays.tsx
+
+      - name: Render Final Video
+        working-directory: work/sleep-brain
+        run: |
+          mkdir -p out
+          npx remotion render \
+            src/index.ts Main out/sleep-brain-final.mp4 \
+            --codec=h264 \
+            --crf=18 \
+            --pixel-format=yuv420p \
+            --gl=swangle \
+            --concurrency=2
+
+      - name: Verify Render Output
+        working-directory: work/sleep-brain
+        run: |
+          test -s out/sleep-brain-final.mp4
+          ffprobe -v error \
+            -show_entries format=duration,size \
+            -of default=noprint_wrappers=1 \
+            out/sleep-brain-final.mp4
+
+      - name: Upload Final Video
+        uses: actions/upload-artifact@v4
+        with:
+          name: sleep-brain-final-video
+          path: work/sleep-brain/out/sleep-brain-final.mp4
+          if-no-files-found: error
+          retention-days: 7
+          
