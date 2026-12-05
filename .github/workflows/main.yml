@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - 'sleep-brain-remotion.zip'
+      - '.github/workflows/render.yml'
 
 permissions:
   contents: read
@@ -24,18 +25,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
-          cache-dependency-path: sleep-brain/package-lock.json
 
       - name: Install System Dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg unzip
-          sudo apt-get install -y \
-            libnss3 libatk1.0-0 libatk-bridge2.0-0 \
-            libx11-xcb1 libxcomposite1 libxdamage1 \
-            libxfixes3 libxrandr2 libgbm1 libasound2t64 \
-            libpangocairo-1.0-0 libcups2 libxshmfence1
 
       - name: Extract Project ZIP
         run: |
@@ -43,9 +37,8 @@ jobs:
           mkdir -p work
           unzip -q sleep-brain-remotion.zip -d work
           test -f work/sleep-brain/package.json
-          echo "PROJECT_DIR=work/sleep-brain" >> $GITHUB_ENV
 
-      - name: Install All NPM Dependencies
+      - name: Install Dependencies
         working-directory: work/sleep-brain
         run: npm ci --no-audit --no-fund
 
@@ -65,10 +58,13 @@ jobs:
         working-directory: work/sleep-brain
         run: npx tsx scripts/test-overlays.tsx
 
+      - name: Prepare Output
+        working-directory: work/sleep-brain
+        run: mkdir -p out
+
       - name: Render Final Video
         working-directory: work/sleep-brain
         run: |
-          mkdir -p out
           npx remotion render \
             src/index.ts Main out/sleep-brain-final.mp4 \
             --codec=h264 \
@@ -77,7 +73,7 @@ jobs:
             --gl=swangle \
             --concurrency=2
 
-      - name: Verify Render Output
+      - name: Verify Video
         working-directory: work/sleep-brain
         run: |
           test -s out/sleep-brain-final.mp4
